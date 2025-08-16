@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Moving Ball Popper</title>
+    <style>
+        /* CSS is largely the same, ensuring a good look and feel */
+        :root {
+            --game-bg: #f0f8ff;
+            --text-color: #333;
+            --danger-color: #1a1a1a;
+            --border-color: #666;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            height: 100vh;
+            margin: 0;
+            background-color: #e0e9f0;
+            color: var(--text-color);
+            overflow: hidden; /* Prevent scrollbars */
+        }
+
+        #game-wrapper {
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2), 0 6px 6px rgba(0,0,0,0.25);
+            border-radius: 15px;
+            overflow: hidden;
+        }
+
+        #game-area {
+            width: 90vw;
+            max-width: 600px;
+            height: 75vh;
+            max-height: 500px;
+            border: 3px solid var(--border-color);
+            position: relative;
+            overflow: hidden;
+            background-color: var(--game-bg);
+            cursor: crosshair;
+        }
+
+        .ball {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            position: absolute;
+            cursor: pointer;
+            transition: transform 0.2s ease, opacity 0.2s ease;
+            transform: scale(0); /* Start scaled down */
+            box-shadow: inset -5px -5px 10px rgba(0,0,0,0.2);
+            will-change: transform, left, top; /* Performance optimization for moving elements */
+        }
+        
+        .ball.danger {
+            background: radial-gradient(circle at 30% 30%, var(--danger-color), #444);
+        }
+
+        .ball.popped {
+            animation: pop 0.3s ease-out forwards;
+        }
+
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.4); opacity: 0.8; }
+            100% { transform: scale(0); opacity: 0; }
+        }
+
+        #ui-container {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.5em;
+            font-weight: bold;
+            padding: 10px 20px;
+            box-sizing: border-box;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(240, 248, 255, 0.85);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            text-align: center;
+            z-index: 10;
+        }
+
+        .overlay h2 { font-size: 3em; margin-bottom: 10px; }
+
+        .overlay button {
+            padding: 15px 30px;
+            font-size: 1.5em;
+            cursor: pointer;
+            border-radius: 10px;
+            border: 2px solid var(--border-color);
+            background-color: #fff;
+            color: var(--text-color);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .overlay button:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+
+        .shake { animation: shake 0.5s ease-in-out; }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Moving Ball Popper</h1>
+    <div id="game-wrapper">
+        <div id="ui-container">
+            <span>Score: <span id="score">0</span></span>
+            <span>High Score: <span id="high-score">0</span></span>
+        </div>
+        <div id="game-area">
+            <div class="overlay" id="start-screen">
+                <div>
+                    <h2>Get Ready!</h2>
+                    <p>Click the moving balls. Avoid the black ones!</p>
+                    <button id="start-btn">Start Game</button>
+                </div>
+            </div>
+             <div class="overlay" id="game-over-screen" style="display: none;">
+                <div>
+                    <h2>Game Over!</h2>
+                    <p>Your Score: <span id="final-score">0</span></p>
+                    <button id="restart-btn">Try Again</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // *** JAVASCRIPT WITH MOVEMENT LOGIC ***
+        const gameArea = document.getElementById('game-area');
+        const scoreDisplay = document.getElementById('score');
+        const highScoreDisplay = document.getElementById('high-score');
+        const finalScoreDisplay = document.getElementById('final-score');
+        
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+
+        let score = 0;
+        let highScore = localStorage.getItem('ballPopperHighScore') || 0;
+        let gameInterval;
+        let spawnRate = 2000;
+
+        highScoreDisplay.textContent = highScore;
+
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        function startGame() {
+            score = 0;
+            spawnRate = 2000;
+            scoreDisplay.textContent = score;
+            // Clear any leftover balls from a previous game
+            const existingBalls = gameArea.querySelectorAll('.ball');
+            existingBalls.forEach(ball => ball.remove());
+            
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+
+            gameInterval = setInterval(spawnBall, spawnRate);
+        }
+
+        function endGame() {
+            clearInterval(gameInterval);
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('ballPopperHighScore', highScore);
+                highScoreDisplay.textContent = highScore;
+            }
+            finalScoreDisplay.textContent = score;
+            gameOverScreen.style.display = 'flex';
+        }
+        
+        function spawnBall() {
+            const ball = document.createElement('div');
+            ball.classList.add('ball');
+
+            const isDanger = Math.random() < 0.15; // Slightly higher chance for danger balls
+            
+            if (isDanger) {
+                ball.classList.add('danger');
+            } else {
+                const randomHue = Math.floor(Math.random() * 360);
+                ball.style.background = `radial-gradient(circle at 30% 30%, hsl(${randomHue}, 90%, 70%), hsl(${randomHue}, 90%, 50%))`;
+            }
+
+            const size = Math.random() * 30 + 20;
+            ball.style.width = `${size}px`;
+            ball.style.height = `${size}px`;
+            ball.style.top = `${Math.random() * (gameArea.clientHeight - size)}px`;
+            ball.style.left = `${Math.random() * (gameArea.clientWidth - size)}px`;
+
+            // *** NEW: MOVEMENT LOGIC ***
+            let speedMultiplier = 1 + (score / 15); // Speed increases faster with score
+            let dx = (Math.random() - 0.5) * 3 * speedMultiplier;
+            let dy = (Math.random() - 0.5) * 3 * speedMultiplier;
+
+            // Ensure they don't move too slow
+            if (Math.abs(dx) < 1) dx = dx > 0 ? 1 : -1;
+            if (Math.abs(dy) < 1) dy = dy > 0 ? 1 : -1;
+            
+            ball.addEventListener('click', () => {
+                if (isDanger) {
+                    gameArea.classList.add('shake');
+                    setTimeout(() => gameArea.classList.remove('shake'), 500);
+                    endGame();
+                } else {
+                    score++;
+                    scoreDisplay.textContent = score;
+                    ball.classList.add('popped');
+                    adjustDifficulty();
+                }
+            });
+
+            gameArea.appendChild(ball);
+
+            setTimeout(() => {
+                ball.style.transform = 'scale(1)';
+            }, 50);
+
+            // *** NEW: ANIMATION LOOP FUNCTION ***
+            function moveBall() {
+                // Stop the animation if the ball has been removed (e.g., popped)
+                if (!ball.parentElement) {
+                    return;
+                }
+
+                let currentX = parseFloat(ball.style.left);
+                let currentY = parseFloat(ball.style.top);
+
+                // Bounce off the walls
+                if (currentX + dx > gameArea.clientWidth - size || currentX + dx < 0) {
+                    dx = -dx;
+                }
+                if (currentY + dy > gameArea.clientHeight - size || currentY + dy < 0) {
+                    dy = -dy;
+                }
+
+                ball.style.left = `${currentX + dx}px`;
+                ball.style.top = `${currentY + dy}px`;
+
+                requestAnimationFrame(moveBall); // Loop the movement smoothly
+            }
+
+            moveBall(); // Start the ball's movement
+
+            setTimeout(() => {
+                if (ball.parentElement) {
+                    ball.style.transform = 'scale(0)';
+                    setTimeout(() => {
+                        if (ball.parentElement) gameArea.removeChild(ball);
+                    }, 200);
+                }
+            }, spawnRate * 1.5);
+        }
+
+        function adjustDifficulty() {
+            if (spawnRate > 400) { // Set a max spawn rate
+                spawnRate -= 20;
+                clearInterval(gameInterval);
+                gameInterval = setInterval(spawnBall, spawnRate);
+            }
+        }
+    </script>
+
+</body>
+</html>
